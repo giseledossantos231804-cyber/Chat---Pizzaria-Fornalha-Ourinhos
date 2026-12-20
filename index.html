@@ -33,6 +33,7 @@
             justify-content: center;
             align-items: center;
             height: 100vh;
+            height: 100dvh; /* CORREÇÃO: no celular, 100vh ignora a barra do navegador e esconde o campo de texto */
             overflow: hidden;
         }
 
@@ -40,6 +41,7 @@
             width: 100%;
             max-width: 450px;
             height: 100vh;
+            height: 100dvh;
             background-color: var(--chat-bg);
             display: flex;
             flex-direction: column;
@@ -50,6 +52,7 @@
         @media (min-width: 480px) {
             .app-container {
                 height: 90vh;
+                height: 90dvh;
                 border-radius: 20px;
                 overflow: hidden;
             }
@@ -91,7 +94,7 @@
             align-items: center;
             gap: 5px;
         }
-        
+
         .header-info p::before {
             content: '';
             display: inline-block;
@@ -99,6 +102,7 @@
             height: 8px;
             background-color: var(--success-color);
             border-radius: 50%;
+            flex-shrink: 0;
         }
 
         .chat-body {
@@ -134,6 +138,7 @@
             line-height: 1.4;
             position: relative;
             word-wrap: break-word;
+            overflow-wrap: anywhere;
         }
 
         .msg-bot {
@@ -173,6 +178,7 @@
             flex-direction: column;
             gap: 6px;
             box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+            text-decoration: none;
         }
 
         .option-btn:hover {
@@ -196,6 +202,21 @@
             border-color: var(--border-color);
             color: var(--text-muted);
             box-shadow: none;
+        }
+
+        .whatsapp-btn {
+            background-color: #2ed573;
+            color: #1c1c2b;
+            border-color: #2ed573;
+            font-weight: bold;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+        }
+
+        .whatsapp-btn:hover {
+            background-color: #26c065;
+            border-color: #26c065;
         }
 
         .pizza-btn-top {
@@ -232,6 +253,7 @@
 
         .chat-footer {
             padding: 15px;
+            padding-bottom: calc(15px + env(safe-area-inset-bottom, 0px));
             background-color: var(--header-bg);
             border-top: 1px solid var(--border-color);
             display: flex;
@@ -240,13 +262,14 @@
 
         .chat-input {
             flex: 1;
+            min-width: 0;
             background-color: var(--chat-bg);
             border: 1px solid var(--border-color);
             color: white;
             padding: 12px 15px;
             border-radius: 25px;
             outline: none;
-            font-size: 15px;
+            font-size: 16px; /* 16px evita o zoom automático do iPhone ao focar no campo */
             transition: border 0.3s;
         }
 
@@ -265,6 +288,7 @@
             justify-content: center;
             align-items: center;
             transition: background-color 0.2s, transform 0.1s;
+            flex-shrink: 0;
         }
 
         .send-btn:hover:not(:disabled) { background-color: var(--accent-hover); }
@@ -284,7 +308,7 @@
             from { opacity: 0; transform: translateY(15px); }
             to { opacity: 1; transform: translateY(0); }
         }
-        
+
         .typing-indicator { display: flex; gap: 4px; padding: 5px 0; }
         .dot {
             width: 6px;
@@ -387,18 +411,19 @@
             </div>
             <div class="closed-hours">
                 🗓️ <strong>Terça a Domingo</strong><br>
-                <span>18:00</span> às <span>23:30</span>
+                <span id="hr-abertura">18:00</span> às <span id="hr-fechamento">23:30</span>
             </div>
             <div style="margin-top:20px; font-size:13px; color:var(--text-muted);">
-                Volte mais tarde e faça seu pedido! 😊
+                Volte mais tarde e faça seu pedido! 😊<br>
+                Esta tela atualiza sozinha quando abrirmos.
             </div>
         </div>
 
         <main class="chat-body" id="chat-body"></main>
 
         <footer class="chat-footer">
-            <input type="text" id="user-input" class="chat-input" placeholder="Selecione uma opção acima..." disabled autocomplete="off">
-            <button id="send-btn" class="send-btn" disabled>
+            <input type="text" id="user-input" class="chat-input" placeholder="Selecione uma opção acima..." disabled autocomplete="off" enterkeyhint="send">
+            <button id="send-btn" class="send-btn" disabled aria-label="Enviar">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <line x1="22" y1="2" x2="11" y2="13"></line>
                     <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
@@ -409,292 +434,85 @@
 
     <script>
         const ZAP_NUMBER = "5514996213939";
-        
+
+        // ==== HORÁRIO DE FUNCIONAMENTO (altere só aqui) ====
+        // Minutos desde 00:00. Segunda-feira fechada (dia 1).
+        const HORARIO = {
+            abertura: 17 * 60 + 30,   // 17:30
+            fechamento: 23 * 60 + 30, // 23:30
+            diasFechados: [1]         // 0=Dom, 1=Seg, 2=Ter ... 6=Sáb
+        };
+
         const CARDAPIO = {
             pizzas: [
-                { 
-                    id: 'p1', 
-                    name: 'Mussarela',
-                    ingredients: 'Molho de tomate, mussarela, tomate, orégano e azeitonas',
-                    prices: { broto: 39, media: 45, grande: 53 } 
-                },
-                { 
-                    id: 'p2', 
-                    name: 'Dois queijos',
-                    ingredients: 'Molho de tomate, mussarela, catupiry, tomate, orégano e azeitonas',
-                    prices: { broto: 39, media: 45, grande: 53 } 
-                },
-                { 
-                    id: 'p3', 
-                    name: 'Três queijos',
-                    ingredients: 'Molho de tomate, mussarela, catupiry, provolone, tomate, orégano e azeitonas',
-                    prices: { broto: 40, media: 46, grande: 54 } 
-                },
-                { 
-                    id: 'p4', 
-                    name: 'Quatro queijos',
-                    ingredients: 'Molho de tomate, mussarela, catupiry, provolone, gorgonzola, tomate, orégano e azeitonas',
-                    prices: { broto: 42, media: 48, grande: 56 } 
-                },
-                { 
-                    id: 'p5', 
-                    name: 'Cinco queijos',
-                    ingredients: 'Molho de tomate, mussarela, catupiry, provolone, gorgonzola, parmesão, tomate, orégano e azeitonas',
-                    prices: { broto: 43, media: 49, grande: 57 } 
-                },
-                { 
-                    id: 'p6', 
-                    name: 'Seis queijos',
-                    ingredients: 'Molho de tomate, mussarela, catupiry, provolone, gorgonzola, parmesão, cheddar, tomate, orégano e azeitonas',
-                    prices: { broto: 46, media: 52, grande: 60 } 
-                },
-                { 
-                    id: 'p7', 
-                    name: 'Alho e óleo',
-                    ingredients: 'Molho de tomate, mussarela, alho, orégano e azeitonas',
-                    prices: { broto: 40, media: 46, grande: 54 } 
-                },
-                { 
-                    id: 'p8', 
-                    name: 'Atum',
-                    ingredients: 'Molho de tomate, mussarela, atum ralado, cebola, orégano e azeitonas',
-                    prices: { broto: 55, media: 61, grande: 66 } 
-                },
-                { 
-                    id: 'p9', 
-                    name: 'Bacon',
-                    ingredients: 'Molho de tomate, mussarela, bacon, orégano e azeitonas',
-                    prices: { broto: 40, media: 46, grande: 54 } 
-                },
-                { 
-                    id: 'p10', 
-                    name: 'Baiana',
-                    ingredients: 'Molho de tomate, mussarela, calabresa moída, cebola, pimenta, orégano e azeitonas',
-                    prices: { broto: 40, media: 46, grande: 54 } 
-                },
-                { 
-                    id: 'p11', 
-                    name: 'Brócolis',
-                    ingredients: 'Molho de tomate, mussarela, brócolis, orégano e azeitonas',
-                    prices: { broto: 42, media: 48, grande: 56 } 
-                },
-                { 
-                    id: 'p12', 
-                    name: 'Brócolis com bacon',
-                    ingredients: 'Molho de tomate, mussarela, brócolis, bacon, orégano e azeitonas',
-                    prices: { broto: 48, media: 54, grande: 62 } 
-                },
-                { 
-                    id: 'p13', 
-                    name: 'Calabresa',
-                    ingredients: 'Molho de tomate, mussarela, calabresa, cebola, orégano e azeitonas',
-                    prices: { broto: 40, media: 46, grande: 54 } 
-                },
-                { 
-                    id: 'p14', 
-                    name: 'Canadense',
-                    ingredients: 'Molho de tomate, mussarela, lombinho, bacon, orégano e azeitonas',
-                    prices: { broto: 47, media: 53, grande: 66 } 
-                },
-                { 
-                    id: 'p15', 
-                    name: 'Capitão',
-                    ingredients: 'Molho de tomate, mussarela, calabresa moída, bacon, orégano e azeitonas',
-                    prices: { broto: 42, media: 48, grande: 56 } 
-                },
-                { 
-                    id: 'p16', 
-                    name: 'Carne seca',
-                    ingredients: 'Molho de tomate, mussarela, catupiry, carne seca desfiada, cebola, orégano e azeitonas',
-                    prices: { broto: 59, media: 65, grande: 73 } 
-                },
-                { 
-                    id: 'p17', 
-                    name: 'Champignon',
-                    ingredients: 'Molho de tomate, mussarela, champignon, milho, alho, orégano e azeitonas',
-                    prices: { broto: 44, media: 50, grande: 58 } 
-                },
-                { 
-                    id: 'p18', 
-                    name: 'Domichel',
-                    ingredients: 'Molho de tomate, mussarela, champignon, palmito, alho, orégano e azeitonas',
-                    prices: { broto: 52, media: 58, grande: 66 } 
-                },
-                { 
-                    id: 'p19', 
-                    name: 'Escarola',
-                    ingredients: 'Molho de tomate, mussarela, escarola, orégano e azeitonas',
-                    prices: { broto: 40, media: 46, grande: 54 } 
-                },
-                { 
-                    id: 'p20', 
-                    name: 'Escarola 2',
-                    ingredients: 'Molho de tomate, mussarela, escarola, bacon, orégano e azeitonas',
-                    prices: { broto: 42, media: 48, grande: 56 } 
-                },
-                { 
-                    id: 'p21', 
-                    name: 'Escarola 3',
-                    ingredients: 'Molho de tomate, mussarela, escarola, aliche, alho, orégano e azeitonas',
-                    prices: { broto: 44, media: 50, grande: 58 } 
-                },
-                { 
-                    id: 'p22', 
-                    name: 'Fornalha',
-                    ingredients: 'Molho de tomate, mussarela, champignon, palmito, milho, ervilha, orégano e azeitonas',
-                    prices: { broto: 44, media: 50, grande: 58 } 
-                },
-                { 
-                    id: 'p23', 
-                    name: 'Fortaleza',
-                    ingredients: 'Molho de tomate, mussarela, presunto, bacon, ervilha, milho, palmito, ovo, orégano e azeitonas',
-                    prices: { broto: 55, media: 61, grande: 70 } 
-                },
-                { 
-                    id: 'p24', 
-                    name: 'Francesa',
-                    ingredients: 'Molho de tomate, mussarela, frango desfiado, milho, bacon, orégano e azeitonas',
-                    prices: { broto: 46, media: 52, grande: 60 } 
-                },
-                { 
-                    id: 'p25', 
-                    name: 'Frango com catupiry',
-                    ingredients: 'Molho de tomate, frango desfiado, catupiry, orégano e azeitonas',
-                    prices: { broto: 42, media: 48, grande: 56 } 
-                },
-                { 
-                    id: 'p26', 
-                    name: 'Frango com mussarela',
-                    ingredients: 'Molho de tomate, frango desfiado, mussarela, orégano e azeitonas',
-                    prices: { broto: 42, media: 48, grande: 56 } 
-                },
-                { 
-                    id: 'p27', 
-                    name: 'Italiana',
-                    ingredients: 'Molho de tomate, mussarela, presunto, bacon, milho, orégano e azeitonas',
-                    prices: { broto: 44, media: 50, grande: 58 } 
-                },
-                { 
-                    id: 'p28', 
-                    name: 'Lenheira',
-                    ingredients: 'Molho de tomate, mussarela, atum ralado, ervilha, cebola, ovo, orégano e azeitonas',
-                    prices: { broto: 55, media: 61, grande: 66 } 
-                },
-                { 
-                    id: 'p29', 
-                    name: 'Lombo',
-                    ingredients: 'Molho de tomate, mussarela, lombinho, orégano e azeitonas',
-                    prices: { broto: 42, media: 48, grande: 56 } 
-                },
-                { 
-                    id: 'p30', 
-                    name: 'Margherita',
-                    ingredients: 'Molho de tomate, mussarela, manjericão, orégano e azeitonas',
-                    prices: { broto: 44, media: 50, grande: 58 } 
-                },
-                { 
-                    id: 'p31', 
-                    name: 'Milho',
-                    ingredients: 'Molho de tomate, mussarela, milho, orégano e azeitonas',
-                    prices: { broto: 40, media: 46, grande: 54 } 
-                },
-                { 
-                    id: 'p32', 
-                    name: 'Moda da Casa',
-                    ingredients: 'Molho de tomate, mussarela, presunto, ervilha, palmito, ovo, orégano e azeitonas',
-                    prices: { broto: 46, media: 52, grande: 60 } 
-                },
-                { 
-                    id: 'p33', 
-                    name: 'Napolitana',
-                    ingredients: 'Molho de tomate, mussarela, provolone, orégano e azeitonas',
-                    prices: { broto: 39, media: 45, grande: 53 } 
-                },
-                { 
-                    id: 'p34', 
-                    name: 'Palmito',
-                    ingredients: 'Molho de tomate, mussarela, palmito, orégano e azeitonas',
-                    prices: { broto: 44, media: 50, grande: 58 } 
-                },
-                { 
-                    id: 'p36', 
-                    name: 'Portuguesa',
-                    ingredients: 'Molho de tomate, mussarela, presunto, ervilha, cebola, ovo, orégano e azeitonas',
-                    prices: { broto: 44, media: 50, grande: 58 } 
-                },
-                { 
-                    id: 'p37', 
-                    name: 'Presunto',
-                    ingredients: 'Molho de tomate, mussarela, presunto, orégano e azeitonas',
-                    prices: { broto: 40, media: 46, grande: 54 } 
-                },
-                { 
-                    id: 'p38', 
-                    name: 'Romana',
-                    ingredients: 'Molho de tomate, mussarela, aliche, parmesão, orégano e azeitonas',
-                    prices: { broto: 45, media: 51, grande: 59 } 
-                },
-                { 
-                    id: 'p39', 
-                    name: 'Strogonoff de Carne',
-                    ingredients: 'Molho de tomate, mussarela, strogonoff de carne, batata palha, orégano e azeitonas',
-                    prices: { broto: 64, media: 67, grande: 75 } 
-                },
-                {
-                    id: 'p40', 
-                    name: 'Strogonoff de Frango',
-                    ingredients: 'Molho de tomate, mussarela, strogonoff de frango, batata palha, orégano e azeitonas',
-                    prices: { broto: 64, media: 67, grande: 75 } 
-                },
-                { 
-                    id: 'p41', 
-                    name: 'Tomate seco',
-                    ingredients: 'Molho de tomate, mussarela, tomate seco, rúcula, orégano e azeitonas',
-                    prices: { broto: 44, media: 50, grande: 58 } 
-                },
-                {
-                    id: 'p42',
-                    name: 'Banana Nevada',
-                    ingredients: 'Creme de Leite, banana, chocolate branco, canela em pó',
-                    prices: {broto: 49, media: 59, grande: 65}
-                },
-                {
-                    id: 'p43',
-                    name: 'Chocolate',
-                    ingredients: 'Creme de leite, chocolate ao leite e chocolate branco',
-                    prices: { broto: 56, media: 62, grande: 70 } 
-                },
-                { 
-                    id: 'p44', 
-                    name: 'Romeu e Julieta',
-                    ingredients: 'Goiabada e mussarela',
-                    prices: { broto: 39, media: 45, grande: 53 } 
-                }
+                { id: 'p1', name: 'Mussarela', ingredients: 'Molho de tomate, mussarela, tomate, orégano e azeitonas', prices: { broto: 39, media: 45, grande: 53 } },
+                { id: 'p2', name: 'Dois queijos', ingredients: 'Molho de tomate, mussarela, catupiry, tomate, orégano e azeitonas', prices: { broto: 39, media: 45, grande: 53 } },
+                { id: 'p3', name: 'Três queijos', ingredients: 'Molho de tomate, mussarela, catupiry, provolone, tomate, orégano e azeitonas', prices: { broto: 40, media: 46, grande: 54 } },
+                { id: 'p4', name: 'Quatro queijos', ingredients: 'Molho de tomate, mussarela, catupiry, provolone, gorgonzola, tomate, orégano e azeitonas', prices: { broto: 42, media: 48, grande: 56 } },
+                { id: 'p5', name: 'Cinco queijos', ingredients: 'Molho de tomate, mussarela, catupiry, provolone, gorgonzola, parmesão, tomate, orégano e azeitonas', prices: { broto: 43, media: 49, grande: 57 } },
+                { id: 'p6', name: 'Seis queijos', ingredients: 'Molho de tomate, mussarela, catupiry, provolone, gorgonzola, parmesão, cheddar, tomate, orégano e azeitonas', prices: { broto: 46, media: 52, grande: 60 } },
+                { id: 'p7', name: 'Alho e óleo', ingredients: 'Molho de tomate, mussarela, alho, orégano e azeitonas', prices: { broto: 40, media: 46, grande: 54 } },
+                { id: 'p8', name: 'Atum', ingredients: 'Molho de tomate, mussarela, atum ralado, cebola, orégano e azeitonas', prices: { broto: 55, media: 61, grande: 66 } },
+                { id: 'p9', name: 'Bacon', ingredients: 'Molho de tomate, mussarela, bacon, orégano e azeitonas', prices: { broto: 40, media: 46, grande: 54 } },
+                { id: 'p10', name: 'Baiana', ingredients: 'Molho de tomate, mussarela, calabresa moída, cebola, pimenta, orégano e azeitonas', prices: { broto: 40, media: 46, grande: 54 } },
+                { id: 'p11', name: 'Brócolis', ingredients: 'Molho de tomate, mussarela, brócolis, orégano e azeitonas', prices: { broto: 42, media: 48, grande: 56 } },
+                { id: 'p12', name: 'Brócolis com bacon', ingredients: 'Molho de tomate, mussarela, brócolis, bacon, orégano e azeitonas', prices: { broto: 48, media: 54, grande: 62 } },
+                { id: 'p13', name: 'Calabresa', ingredients: 'Molho de tomate, mussarela, calabresa, cebola, orégano e azeitonas', prices: { broto: 40, media: 46, grande: 54 } },
+                { id: 'p14', name: 'Canadense', ingredients: 'Molho de tomate, mussarela, lombinho, bacon, orégano e azeitonas', prices: { broto: 47, media: 53, grande: 66 } },
+                { id: 'p15', name: 'Capitão', ingredients: 'Molho de tomate, mussarela, calabresa moída, bacon, orégano e azeitonas', prices: { broto: 42, media: 48, grande: 56 } },
+                { id: 'p16', name: 'Carne seca', ingredients: 'Molho de tomate, mussarela, catupiry, carne seca desfiada, cebola, orégano e azeitonas', prices: { broto: 59, media: 65, grande: 73 } },
+                { id: 'p17', name: 'Champignon', ingredients: 'Molho de tomate, mussarela, champignon, milho, alho, orégano e azeitonas', prices: { broto: 44, media: 50, grande: 58 } },
+                { id: 'p18', name: 'Domichel', ingredients: 'Molho de tomate, mussarela, champignon, palmito, alho, orégano e azeitonas', prices: { broto: 52, media: 58, grande: 66 } },
+                { id: 'p19', name: 'Escarola', ingredients: 'Molho de tomate, mussarela, escarola, orégano e azeitonas', prices: { broto: 40, media: 46, grande: 54 } },
+                { id: 'p20', name: 'Escarola 2', ingredients: 'Molho de tomate, mussarela, escarola, bacon, orégano e azeitonas', prices: { broto: 42, media: 48, grande: 56 } },
+                { id: 'p21', name: 'Escarola 3', ingredients: 'Molho de tomate, mussarela, escarola, aliche, alho, orégano e azeitonas', prices: { broto: 44, media: 50, grande: 58 } },
+                { id: 'p22', name: 'Fornalha', ingredients: 'Molho de tomate, mussarela, champignon, palmito, milho, ervilha, orégano e azeitonas', prices: { broto: 44, media: 50, grande: 58 } },
+                { id: 'p23', name: 'Fortaleza', ingredients: 'Molho de tomate, mussarela, presunto, bacon, ervilha, milho, palmito, ovo, orégano e azeitonas', prices: { broto: 55, media: 61, grande: 70 } },
+                { id: 'p24', name: 'Francesa', ingredients: 'Molho de tomate, mussarela, frango desfiado, milho, bacon, orégano e azeitonas', prices: { broto: 46, media: 52, grande: 60 } },
+                { id: 'p25', name: 'Frango com catupiry', ingredients: 'Molho de tomate, frango desfiado, catupiry, orégano e azeitonas', prices: { broto: 42, media: 48, grande: 56 } },
+                { id: 'p26', name: 'Frango com mussarela', ingredients: 'Molho de tomate, frango desfiado, mussarela, orégano e azeitonas', prices: { broto: 42, media: 48, grande: 56 } },
+                { id: 'p27', name: 'Italiana', ingredients: 'Molho de tomate, mussarela, presunto, bacon, milho, orégano e azeitonas', prices: { broto: 44, media: 50, grande: 58 } },
+                { id: 'p28', name: 'Lenheira', ingredients: 'Molho de tomate, mussarela, atum ralado, ervilha, cebola, ovo, orégano e azeitonas', prices: { broto: 55, media: 61, grande: 66 } },
+                { id: 'p29', name: 'Lombo', ingredients: 'Molho de tomate, mussarela, lombinho, orégano e azeitonas', prices: { broto: 42, media: 48, grande: 56 } },
+                { id: 'p30', name: 'Margherita', ingredients: 'Molho de tomate, mussarela, manjericão, orégano e azeitonas', prices: { broto: 44, media: 50, grande: 58 } },
+                { id: 'p31', name: 'Milho', ingredients: 'Molho de tomate, mussarela, milho, orégano e azeitonas', prices: { broto: 40, media: 46, grande: 54 } },
+                { id: 'p32', name: 'Moda da Casa', ingredients: 'Molho de tomate, mussarela, presunto, ervilha, palmito, ovo, orégano e azeitonas', prices: { broto: 46, media: 52, grande: 60 } },
+                { id: 'p33', name: 'Napolitana', ingredients: 'Molho de tomate, mussarela, provolone, orégano e azeitonas', prices: { broto: 39, media: 45, grande: 53 } },
+                { id: 'p34', name: 'Palmito', ingredients: 'Molho de tomate, mussarela, palmito, orégano e azeitonas', prices: { broto: 44, media: 50, grande: 58 } },
+                { id: 'p36', name: 'Portuguesa', ingredients: 'Molho de tomate, mussarela, presunto, ervilha, cebola, ovo, orégano e azeitonas', prices: { broto: 44, media: 50, grande: 58 } },
+                { id: 'p37', name: 'Presunto', ingredients: 'Molho de tomate, mussarela, presunto, orégano e azeitonas', prices: { broto: 40, media: 46, grande: 54 } },
+                { id: 'p38', name: 'Romana', ingredients: 'Molho de tomate, mussarela, aliche, parmesão, orégano e azeitonas', prices: { broto: 45, media: 51, grande: 59 } },
+                { id: 'p39', name: 'Strogonoff de Carne', ingredients: 'Molho de tomate, mussarela, strogonoff de carne, batata palha, orégano e azeitonas', prices: { broto: 64, media: 67, grande: 75 } },
+                { id: 'p40', name: 'Strogonoff de Frango', ingredients: 'Molho de tomate, mussarela, strogonoff de frango, batata palha, orégano e azeitonas', prices: { broto: 64, media: 67, grande: 75 } },
+                { id: 'p41', name: 'Tomate seco', ingredients: 'Molho de tomate, mussarela, tomate seco, rúcula, orégano e azeitonas', prices: { broto: 44, media: 50, grande: 58 } },
+                { id: 'p42', name: 'Banana Nevada', ingredients: 'Creme de Leite, banana, chocolate branco, canela em pó', prices: { broto: 49, media: 59, grande: 65 } },
+                { id: 'p43', name: 'Chocolate', ingredients: 'Creme de leite, chocolate ao leite e chocolate branco', prices: { broto: 56, media: 62, grande: 70 } },
+                { id: 'p44', name: 'Romeu e Julieta', ingredients: 'Goiabada e mussarela', prices: { broto: 39, media: 45, grande: 53 } }
             ],
             bebidas: [
                 { id: 'b1', name: 'Coca-Cola 2L', price: 16.00 },
                 { id: 'b2', name: 'Coca-Cola Zero 2L', price: 16.00 },
                 { id: 'b3', name: 'Coca-Cola 1L', price: 11.00 },
-                { id: 'b4', name: 'Coca-Cola Zero 1L', price: 11.00},
-                { id: 'b25', name: 'Coca-Cola 600ml', price: 9.00},
-                { id: 'b26', name: 'Coca-Cola 600ml Zero', price: 9.00},
+                { id: 'b4', name: 'Coca-Cola Zero 1L', price: 11.00 },
+                { id: 'b25', name: 'Coca-Cola 600ml', price: 9.00 },
+                { id: 'b26', name: 'Coca-Cola 600ml Zero', price: 9.00 },
                 { id: 'b5', name: 'Guaraná Antárctica 2L', price: 15.00 },
                 { id: 'b6', name: 'Guaraná Antártica Zero 2L', price: 15.00 },
                 { id: 'b7', name: 'Guaraná Antárctica 1L', price: 10.00 },
                 { id: 'b8', name: 'Fanta Laranja 2L', price: 12.00 },
                 { id: 'b9', name: 'Sprite 2L', price: 12.00 },
-                { id: 'b10', name: 'Conquista Guaraná 2L', price: 9.00},
+                { id: 'b10', name: 'Conquista Guaraná 2L', price: 9.00 },
                 { id: 'b11', name: 'Conti Cola 2L', price: 9.00 },
-                { id: 'b12', name: 'H2O Limoneto 500ml', price: 4.50},
+                { id: 'b12', name: 'H2O Limoneto 500ml', price: 4.50 },
                 { id: 'b13', name: 'Coca-Cola Lata', price: 5.00 },
                 { id: 'b14', name: 'Coca-Cola  Zero Lata', price: 5.00 },
-                { id: 'b15', name: 'Guaraná Antárctica Lata', price: 5.00},
-                { id: 'b16', name: 'Guaraná Antárctica Zero Lata', price: 5.00},
-                { id: 'b17', name: 'Fanta Lata', price: 5.00},
+                { id: 'b15', name: 'Guaraná Antárctica Lata', price: 5.00 },
+                { id: 'b16', name: 'Guaraná Antárctica Zero Lata', price: 5.00 },
+                { id: 'b17', name: 'Fanta Lata', price: 5.00 },
                 { id: 'b18', name: 'Sprite Lata', price: 5.00 },
                 //{ id: 'b19', name: 'Energético Monster Lata', price: 12.00 },
                 { id: 'b20', name: 'Energético Red Bull Lata', price: 12.00 },
-                { id: 'b21', name: 'Cerveja Skol Lata', price: 5.00},
+                { id: 'b21', name: 'Cerveja Skol Lata', price: 5.00 },
                 { id: 'b22', name: 'Cerveja Brahma Lata', price: 5.00 },
                 { id: 'b23', name: 'Cerveja Boa Lata', price: 5.00 },
                 { id: 'b24', name: 'Cerveja Malzbeer', price: 5.00 }
@@ -728,25 +546,16 @@
         const userInput = document.getElementById('user-input');
         const sendBtn = document.getElementById('send-btn');
 
-        // ==== LÓGICA DE PROMOÇÃO ====
-        function isDiaDePromocao() {
-            const diaSemana = new Date().getDay();
-            return diaSemana >= 1 && diaSemana <= 5;
+        // ==== UTILITÁRIOS ====
+        // Evita que texto digitado pelo cliente (ex.: "<", ">", aspas) quebre a tela
+        function escapeHTML(texto) {
+            return String(texto)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
         }
-
-        function getPrecoPizza(sabor, tamanhoId) {
-            let preco = sabor.prices[tamanhoId];
-            let isPromo = false;
-
-            if (isDiaDePromocao() && tamanhoId === 'grande') {
-                if (sabor.id === 'p1' || sabor.id === 'p2' || sabor.id === 'p10' || sabor.id === 'p13' || sabor.id === 'p19' || sabor.id === 'p20'  || sabor.id === 'p25' || sabor.id === 'p30' || sabor.id === 'p31'){
-                    preco = 50.00;
-                    isPromo = true;
-                }
-            }
-            return { preco, isPromo };
-        }
-        // ============================
 
         function formatarMoeda(valor) {
             return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -756,10 +565,60 @@
             setTimeout(() => { chatBody.scrollTop = chatBody.scrollHeight; }, 50);
         }
 
+        function formatarHora(minutos) {
+            const h = String(Math.floor(minutos / 60)).padStart(2, '0');
+            const m = String(minutos % 60).padStart(2, '0');
+            return `${h}:${m}`;
+        }
+
+        // ==== DATA/HORA NO FUSO DE SÃO PAULO ====
+        // Usa o fuso de Brasília em vez do fuso configurado no aparelho do cliente
+        function agoraSP() {
+            try {
+                const partes = new Intl.DateTimeFormat('en-US', {
+                    timeZone: 'America/Sao_Paulo',
+                    weekday: 'short',
+                    hour: 'numeric',
+                    minute: 'numeric',
+                    hour12: false
+                }).formatToParts(new Date());
+                const pega = tipo => partes.find(p => p.type === tipo).value;
+                const dias = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+                return {
+                    dia: dias[pega('weekday')],
+                    minutos: (parseInt(pega('hour'), 10) % 24) * 60 + parseInt(pega('minute'), 10)
+                };
+            } catch (e) {
+                // Fallback: relógio do aparelho
+                const d = new Date();
+                return { dia: d.getDay(), minutos: d.getHours() * 60 + d.getMinutes() };
+            }
+        }
+
+        // ==== LÓGICA DE PROMOÇÃO ====
+        function isDiaDePromocao() {
+            const dia = agoraSP().dia;
+            return dia >= 1 && dia <= 5;
+        }
+
+        function getPrecoPizza(sabor, tamanhoId) {
+            let preco = sabor.prices[tamanhoId];
+            let isPromo = false;
+
+            if (isDiaDePromocao() && tamanhoId === 'grande') {
+                const idsPromo = ['p1', 'p2', 'p10', 'p13', 'p19', 'p20', 'p25', 'p30', 'p31'];
+                if (idsPromo.includes(sabor.id)) {
+                    preco = 50.00;
+                    isPromo = true;
+                }
+            }
+            return { preco, isPromo };
+        }
+        // ============================
+
         function desabilitarBotoesAnteriores() {
-            document.querySelectorAll('.option-btn:not(.disabled)').forEach(btn => {
+            document.querySelectorAll('.option-btn[data-action]:not(.disabled)').forEach(btn => {
                 btn.classList.add('disabled');
-                btn.removeAttribute('onclick');
             });
         }
 
@@ -769,8 +628,6 @@
             userInput.placeholder = placeholder;
             if (enabled) {
                 userInput.focus();
-                userInput.onkeypress = function(e) { if(e.key === 'Enter') handleTextInput(); };
-                sendBtn.onclick = handleTextInput;
             }
         }
 
@@ -778,16 +635,17 @@
             desabilitarBotoesAnteriores();
             chatBody.insertAdjacentHTML('beforeend', `
                 <div class="message-row msg-user-row">
-                    <div class="message msg-user">${text}</div>
+                    <div class="message msg-user">${escapeHTML(text)}</div>
                 </div>
             `);
             scrollToBottom();
         }
 
+        // `text` pode conter HTML próprio do bot (<b>, <br>). Dados do cliente devem entrar já escapados.
         function addBotMessage(text, options = null) {
             desabilitarBotoesAnteriores();
-            
-            const typingId = 'typing-' + Date.now();
+
+            const typingId = 'typing-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
             chatBody.insertAdjacentHTML('beforeend', `
                 <div class="message-row msg-bot-row" id="${typingId}">
                     <div class="message msg-bot">
@@ -800,32 +658,35 @@
             scrollToBottom();
 
             setTimeout(() => {
-                document.getElementById(typingId).remove();
-                
+                const typingEl = document.getElementById(typingId);
+                if (typingEl) typingEl.remove();
+
                 chatBody.insertAdjacentHTML('beforeend', `
                     <div class="message-row msg-bot-row">
                         <div class="message msg-bot">${text}</div>
                     </div>
                 `);
-                
+
                 if (options && options.length > 0) {
                     let optionsHtml = `<div class="options-container">`;
                     options.forEach(opt => {
-                        const param = typeof opt.value === 'string' ? `'${opt.value}'` : opt.value;
+                        // Usa data-attributes em vez de onclick inline: não quebra com aspas/apóstrofos
+                        const valor = opt.value !== undefined ? escapeHTML(opt.value) : '';
+                        const attrs = `data-action="${escapeHTML(opt.action)}" data-value="${valor}" data-label="${escapeHTML(opt.label)}"`;
 
                         if (opt.ingredients) {
                             optionsHtml += `
-                                <button class="option-btn" onclick="handleOptionClick('${opt.action}', ${param}, '${opt.label}')">
+                                <button type="button" class="option-btn" ${attrs}>
                                     <div class="pizza-btn-top">
-                                        <span>${opt.label}</span>
+                                        <span>${escapeHTML(opt.label)}</span>
                                     </div>
-                                    <span class="pizza-ingredients">${opt.ingredients}</span>
+                                    <span class="pizza-ingredients">${escapeHTML(opt.ingredients)}</span>
                                 </button>`;
                         } else {
                             optionsHtml += `
-                                <button class="option-btn" onclick="handleOptionClick('${opt.action}', ${param}, '${opt.label}')">
+                                <button type="button" class="option-btn" ${attrs}>
                                     <div class="pizza-btn-top">
-                                        <span>${opt.label}</span>
+                                        <span>${escapeHTML(opt.label)}</span>
                                     </div>
                                 </button>`;
                         }
@@ -839,28 +700,46 @@
 
         // ─── Verificação de horário de funcionamento ───────────────────────────
         function verificarHorario() {
-        const agora = new Date();
-        const diaSemana = agora.getDay(); // 0=Dom, 1=Seg … 6=Sáb
-        const totalMinutos = agora.getHours() * 60 + agora.getMinutes();
-    
-        const abertura = 17 * 60 + 30;   // 17:30
-        const fechamento = 23 * 60 + 30; // 23:30
-    
-        // Terça (2) a Domingo (0) e dentro do horário; segunda fechada
-        return diaSemana !== 1
-            && totalMinutos >= abertura
-            && totalMinutos < fechamento;
-    }
+            const { dia, minutos } = agoraSP();
+            return !HORARIO.diasFechados.includes(dia)
+                && minutos >= HORARIO.abertura
+                && minutos < HORARIO.fechamento;
+        }
 
         window.onload = () => {
+            // Eventos registrados uma única vez
+            chatBody.addEventListener('click', (e) => {
+                const btn = e.target.closest('.option-btn[data-action]');
+                if (!btn || btn.classList.contains('disabled')) return;
+                handleOptionClick(btn.dataset.action, btn.dataset.value, btn.dataset.label);
+            });
+
+            // keydown funciona em mais teclados de Android do que keypress
+            userInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.keyCode === 13) {
+                    e.preventDefault();
+                    handleTextInput();
+                }
+            });
+            sendBtn.addEventListener('click', handleTextInput);
+
+            // Quando o teclado abre, garante que a conversa role até o fim
+            userInput.addEventListener('focus', () => setTimeout(scrollToBottom, 300));
+
             if (!verificarHorario()) {
                 // Fora do horário: mostra overlay e oculta o chat
+                document.getElementById('hr-abertura').textContent = formatarHora(HORARIO.abertura);
+                document.getElementById('hr-fechamento').textContent = formatarHora(HORARIO.fechamento);
                 document.getElementById('closed-overlay').style.display = 'flex';
                 document.getElementById('chat-header').classList.add('status-closed');
                 document.getElementById('status-text').textContent = 'Fechado no momento';
-                // Desabilita input para garantia
                 userInput.disabled = true;
                 sendBtn.disabled = true;
+
+                // Recarrega sozinho quando a pizzaria abrir, sem o cliente precisar atualizar a página
+                setInterval(() => {
+                    if (verificarHorario()) location.reload();
+                }, 30000);
                 return; // Não inicia o bot
             }
 
@@ -878,7 +757,7 @@
 
         window.handleOptionClick = function(action, value, label) {
             addUserMessage(label);
-            
+
             switch(action) {
                 case 'ESCOLHER_ENTREGA':    escolherTipoEntrega(value); break;
                 case 'MENU_PRINCIPAL':      mostrarMenuPrincipal(); break;
@@ -887,7 +766,7 @@
                 case 'VER_CARRINHO':        mostrarCarrinho(); break;
                 case 'FINALIZAR':           iniciarFinalizacao(); break;
                 case 'SET_PIZZA_SIZE':      selecionarTamanhoPizza(value); break;
-                case 'SET_PIZZA_QTD_SABOR': selecionarQtdSabores(value); break;  // ← CORRIGIDO
+                case 'SET_PIZZA_QTD_SABOR': selecionarQtdSabores(parseInt(value, 10)); break;
                 case 'ADD_PIZZA_SABOR':     adicionarSaborPizza(value); break;
                 case 'SEM_ALTERACAO':       confirmarSaborSemAlteracao(); break;
                 case 'PEDIR_ALTERACAO':
@@ -898,6 +777,7 @@
                     }, 300);
                     break;
                 case 'ADD_BEBIDA':          adicionarBebidaCarrinho(value); break;
+                case 'PERGUNTAR_BORDA':     perguntarBorda(); break;
                 case 'ESCOLHER_TIPO_BORDA': escolherTipoBorda(value); break;
                 case 'SET_BORDA':           selecionarBorda(value); break;
                 case 'SEM_BORDA':           finalizarMontagemPizza(); break;
@@ -905,6 +785,9 @@
                     tempOrder = {};
                     addBotMessage("Item cancelado.");
                     mostrarMenuPrincipal();
+                    break;
+                case 'REINICIAR':
+                    location.reload();
                     break;
                 case 'PAGAMENTO_CARTAO':
                     cliente.pagamento = 'Cartão de crédito/débito';
@@ -925,16 +808,25 @@
             }
         };
 
+        // "Não", "nao", "n", "nenhum" etc. significam que não há complemento
+        function semComplemento(texto) {
+            const t = texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+            return ['', 'nao', 'n', 'nenhum', 'nenhuma', 'sem', '-'].includes(t);
+        }
+
         function handleTextInput() {
+            if (userInput.disabled) return;
             const text = userInput.value.trim();
             if (!text) return;
             addUserMessage(text);
             userInput.value = '';
 
+            const textoSeguro = escapeHTML(text);
+
             if (state === 'WAITING_NAME_ENTREGA') {
                 cliente.nome = text;
                 state = 'WAITING_RUA';
-                setTimeout(() => { addBotMessage(`Ótimo, ${cliente.nome}! Agora me informe a <b>rua</b> para entrega:`); setInputMode(true, "Digite a rua..."); }, 500);
+                setTimeout(() => { addBotMessage(`Ótimo, ${textoSeguro}! Agora me informe a <b>rua</b> para entrega:`); setInputMode(true, "Digite a rua..."); }, 500);
             } else if (state === 'WAITING_RUA') {
                 cliente.rua = text;
                 state = 'WAITING_NUMERO';
@@ -948,7 +840,7 @@
                 state = 'WAITING_COMPLEMENTO';
                 setTimeout(() => { addBotMessage("Tem algum <b>complemento</b>? (ex: apto, bloco, referência) Se não tiver, digite <b>Não</b>:"); setInputMode(true, "Complemento ou 'Não'..."); }, 500);
             } else if (state === 'WAITING_COMPLEMENTO') {
-                cliente.complemento = text;
+                cliente.complemento = semComplemento(text) ? '' : text;
                 setInputMode(false, "Selecione uma opção acima...");
                 state = 'MENU';
                 setTimeout(() => { addBotMessage(`Perfeito! Endereço anotado. Agora vamos ao seu pedido! 🍕`); setTimeout(mostrarMenuPrincipal, 800); }, 500);
@@ -956,7 +848,7 @@
                 cliente.nome = text;
                 setInputMode(false, "Selecione uma opção acima...");
                 state = 'MENU';
-                setTimeout(() => { addBotMessage(`Olá, ${cliente.nome}! Vamos montar seu pedido. 🍕`); setTimeout(mostrarMenuPrincipal, 800); }, 500);
+                setTimeout(() => { addBotMessage(`Olá, ${textoSeguro}! Vamos montar seu pedido. 🍕`); setTimeout(mostrarMenuPrincipal, 800); }, 500);
             } else if (state === 'WAITING_TROCO') {
                 cliente.troco = `Troco para R$ ${text}`;
                 setInputMode(false, "Selecione uma opção acima...");
@@ -969,7 +861,7 @@
                 state = 'PIZZA';
                 const sabor = tempOrder.saboresSelecionados[idx];
                 setTimeout(() => {
-                    addBotMessage(`✏️ Anotado: <i>"${text}"</i> para o sabor <b>${sabor.name}</b>.`);
+                    addBotMessage(`✏️ Anotado: <i>"${textoSeguro}"</i> para o sabor <b>${escapeHTML(sabor.name)}</b>.`);
                     setTimeout(solicitarProximoSabor, 600);
                 }, 400);
             }
@@ -1014,16 +906,15 @@
             tempOrder.tamanho = tam.label;
             tempOrder.tamanhoId = tamanhoId;
             const maxPermitido = tam.maxSabores;
-            
+
             const opcoes = [];
             for (let i = 1; i <= maxPermitido; i++) {
-                opcoes.push({ label: `${i} Sabor${i > 1 ? 'es' : ''}`, action: 'SET_PIZZA_QTD_SABOR', value: i });
+                opcoes.push({ label: `${i} Sabor${i > 1 ? 'es' : ''}`, action: 'SET_PIZZA_QTD_SABOR', value: String(i) });
             }
             opcoes.push({ label: '❌ Cancelar', action: 'CANCELAR_ITEM' });
             addBotMessage(`Você escolheu ${tam.label}. Quantos sabores você quer?`, opcoes);
         }
 
-        // ✅ FUNÇÃO CORRIGIDA — estava faltando no código original
         function selecionarQtdSabores(qtd) {
             tempOrder.maxSabores = qtd;
             solicitarProximoSabor();
@@ -1031,21 +922,19 @@
 
         function solicitarProximoSabor() {
             const numAtual = tempOrder.saboresSelecionados.length + 1;
-            
+
             if (numAtual <= tempOrder.maxSabores) {
-                const opcoes = CARDAPIO.pizzas.map(p => {
-                    return {
-                        label: p.name,
-                        ingredients: p.ingredients,
-                        action: 'ADD_PIZZA_SABOR',
-                        value: p.id
-                    };
-                });
-                
+                const opcoes = CARDAPIO.pizzas.map(p => ({
+                    label: p.name,
+                    ingredients: p.ingredients,
+                    action: 'ADD_PIZZA_SABOR',
+                    value: p.id
+                }));
+
                 opcoes.push({ label: '❌ Cancelar', action: 'CANCELAR_ITEM' });
                 addBotMessage(`Escolha o ${numAtual}º sabor:`, opcoes);
             } else {
-                perguntarBorda(); 
+                perguntarBorda();
             }
         }
 
@@ -1063,7 +952,8 @@
                 action: 'SET_BORDA',
                 value: b.id
             }));
-            opcoes.push({ label: '⬅️ Voltar', action: 'CANCELAR_ITEM' });
+            // CORREÇÃO: "Voltar" agora volta para a pergunta da borda (antes cancelava a pizza inteira)
+            opcoes.push({ label: '⬅️ Voltar', action: 'PERGUNTAR_BORDA' });
             const tipoLabel = tipo === 'doce' ? 'doce' : 'salgada';
             addBotMessage(`Escolha o sabor da borda <b>${tipoLabel}</b>:`, opcoes);
         }
@@ -1083,7 +973,7 @@
 
         function perguntarAlteracao(sabor) {
             addBotMessage(
-                `Ótimo! Você escolheu <b>${sabor.name}</b>. 🍕<br>Deseja fazer alguma <b>alteração</b> nesse sabor?<br><span style="font-size:12px;color:var(--text-muted)">Ex: sem cebola, sem azeitona...</span>`,
+                `Ótimo! Você escolheu <b>${escapeHTML(sabor.name)}</b>. 🍕<br>Deseja fazer alguma <b>alteração</b> nesse sabor?<br><span style="font-size:12px;color:var(--text-muted)">Ex: sem cebola, sem azeitona...</span>`,
                 [
                     { label: '✏️ Sim, quero alterar', action: 'PEDIR_ALTERACAO', value: sabor.id },
                     { label: '✅ Não, está ótimo!', action: 'SEM_ALTERACAO', value: sabor.id }
@@ -1108,7 +998,7 @@
             const desc = `Pizza ${tempOrder.tamanho} (${saboresDesc})${bordaDesc}`;
 
             cart.push({ tipo: 'pizza', descricao: desc });
-            addBotMessage(`✅ ${desc} adicionada ao seu pedido! Um atendente calculará o valor e informará antes da confirmação.`);
+            addBotMessage(`✅ ${escapeHTML(desc)} adicionada ao seu pedido! Um atendente calculará o valor e informará antes da confirmação.`);
             tempOrder = {};
             setTimeout(mostrarMenuPrincipal, 500);
         }
@@ -1126,7 +1016,7 @@
         function adicionarBebidaCarrinho(bebidaId) {
             const bebida = CARDAPIO.bebidas.find(b => b.id === bebidaId);
             cart.push({ tipo: 'bebida', descricao: bebida.name });
-            addBotMessage(`✅ ${bebida.name} adicionada ao pedido!`);
+            addBotMessage(`✅ ${escapeHTML(bebida.name)} adicionada ao pedido!`);
             setTimeout(mostrarMenuPrincipal, 500);
         }
 
@@ -1138,7 +1028,7 @@
 
             let resumo = "<b>Resumo do seu Pedido:</b><br><br>";
             cart.forEach(item => {
-                resumo += `• ${item.descricao}<br>`;
+                resumo += `• ${escapeHTML(item.descricao)}<br>`;
             });
             resumo += `<br><span style="font-size:13px;color:var(--text-muted)">Um atendente calculará o valor total e informará em seguida.</span>`;
 
@@ -1171,15 +1061,16 @@
             ]);
         }
 
+        // CORREÇÃO: antes eram duas mensagens do bot, e a segunda desabilitava o botão
+        // "Não preciso de troco" assim que ele aparecia. Agora é uma mensagem só,
+        // com o botão ativo e o campo de texto liberado ao mesmo tempo.
         function perguntarTroco() {
-            addBotMessage("Vai precisar de troco?", [
-                { label: '✅ Não preciso de troco', action: 'TROCO_NAO', value: 'nao' }
-            ]);
-            setTimeout(() => {
-                addBotMessage("Se precisar de troco, para quanto?");
-                setInputMode(true, "Ex: 50, 100...");
-                state = 'WAITING_TROCO';
-            }, 600);
+            state = 'WAITING_TROCO';
+            addBotMessage(
+                "Vai precisar de <b>troco</b>?<br>Digite para quanto (ex: 50, 100) ou toque no botão abaixo:",
+                [{ label: '✅ Não preciso de troco', action: 'TROCO_NAO', value: 'nao' }]
+            );
+            setInputMode(true, "Ex: 50, 100...");
         }
 
         function gerarLinkWhatsApp() {
@@ -1189,7 +1080,7 @@
             });
 
             let enderecoTexto = cliente.tipoEntrega === 'entrega'
-                ? `*Tipo:* Entrega \n*Endereço:* ${cliente.rua}, ${cliente.numero} - ${cliente.bairro}${cliente.complemento && cliente.complemento.toLowerCase() !== 'não' ? ' (' + cliente.complemento + ')' : ''}`
+                ? `*Tipo:* Entrega \n*Endereço:* ${cliente.rua}, ${cliente.numero} - ${cliente.bairro}${cliente.complemento ? ' (' + cliente.complemento + ')' : ''}`
                 : `*Tipo:* Retirada no local`;
 
             let pagamentoTexto = '';
@@ -1208,14 +1099,15 @@
             const linkWhatsapp = gerarLinkWhatsApp();
             addBotMessage("Tudo pronto! Envie seu pedido que um atendente fará o cálculo do valor total, confirmará o tempo de entrega/retirada ou recomece seu pedido.");
             setTimeout(() => {
+                // CORREÇÃO: o link agora é o próprio botão (antes havia <button> dentro de <a>,
+                // que é HTML inválido e falha em alguns navegadores embutidos, como o do Instagram).
+                // Sem target="_blank" para não ser bloqueado como pop-up.
                 chatBody.insertAdjacentHTML('beforeend', `
                     <div class="options-container">
-                        <a href="${linkWhatsapp}" target="_blank" style="text-decoration:none;">
-                            <button class="option-btn" style="background-color:#2ed573; color:#1c1c2b; border-color:#2ed573; font-weight:bold; justify-content:center;">
-                                📱 Enviar Pedido no WhatsApp
-                            </button>
+                        <a class="option-btn whatsapp-btn" href="${linkWhatsapp}" rel="noopener">
+                            📱 Enviar Pedido no WhatsApp
                         </a>
-                        <button class="option-btn" onclick="location.reload()">🔄 Cancelar pedido</button>
+                        <button type="button" class="option-btn" data-action="REINICIAR" data-value="" data-label="🔄 Cancelar pedido">🔄 Cancelar pedido</button>
                     </div>
                 `);
                 scrollToBottom();
